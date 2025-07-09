@@ -53,19 +53,40 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         },
 
+        maybeStoreOtherParams(params) {
+            let autoParams = this.vars.auto_params || [];
+            if (!params || !autoParams.length) {
+                return; // no parameters to store
+            }
+            // filter params to only include autoParams
+            let storeParams = Object.fromEntries(
+                Object.entries(params).filter(([key]) => autoParams.includes(key))
+            );
+
+            if (storeParams && Object.keys(storeParams).length === 0) {
+                return; // no parameters to store
+            }
+
+            this.saveData('connect', storeParams);
+            this.replaceUrls(storeParams);
+        },
+
         init() {
             const affParam = this.vars.aff_param;
             if (!affParam) {
                 return;
             }
 
-            if (this.exist_var && !this.vars.credit_last) {
+            if (this.exist_var && this.exist_var.__aff_id__ && !this.vars.credit_last) {
                 return;
             }
 
             let searchParams = this.getQueryParams();
 
             if (!searchParams || !searchParams[affParam]) {
+
+                this.maybeStoreOtherParams(searchParams);
+
                 return; // not an affiliate link
             }
 
@@ -135,8 +156,11 @@ document.addEventListener('DOMContentLoaded', function () {
 
         replaceUrls(config = null) {
             let targetDomain = this.vars.store_url;
-            config[this.vars.aff_param] = config.__aff_id__;
-            delete config.__aff_id__;
+            if(config.__aff_id__) {
+                config[this.vars.aff_param] = config.__aff_id__;
+                delete config.__aff_id__;
+            }
+
             this.appendQueryParams(targetDomain, config || {});
         },
         appendQueryParams(baseUrl, queryParams) {

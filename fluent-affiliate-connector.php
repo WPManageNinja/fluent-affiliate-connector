@@ -158,7 +158,6 @@ class FluentAffiliateConnectorBootstrap
         }
     }
 
-
     public function loadTrackerJs()
     {
         if (!apply_filters('fluent_affiliate/will_load_tracker_js', true)) {
@@ -182,6 +181,11 @@ class FluentAffiliateConnectorBootstrap
             'duration_days' => $settings['cookie_duration'] ?? 30,
             'aff_param'     => $settings['param_key'] ?? 'ref',
             'other_params'  => [
+                'utm_source',
+                'utm_medium',
+                'utm_campaign'
+            ],
+            'auto_params'   => [
                 'utm_source',
                 'utm_medium',
                 'utm_campaign'
