@@ -1,366 +1,269 @@
 <?php
 
-
 namespace FluentAffiliateConnector\Classes;
 
 class Updater
 {
-    private $api_url = '';
-    private $api_data = array();
-    private $name = '';
-    private $slug = '';
-    private $version = '';
-    private $license_status = '';
-    private $admin_page_url = '';
-    private $purchase_url = '';
-    private $plugin_title = '';
+    /**
+     * The caching key for version info.
+     *
+     * @var string
+     */
+    private $cache_key;
 
-    private $response_transient_key;
+    private $config = [];
+
+    private $slug = '';
 
     /**
-     * Class constructor.
-     *
-     * @param string $_api_url The URL pointing to the custom API endpoint.
-     * @param string $_plugin_file Path to the plugin file.
-     * @param string $_license_status "valid" if valid
-     * @param array $_api_data Optional data to send with API calls.
-     * @param array $_plugin_update_data Optional data to generate link for activating or purchasing.
-     *                                      Needs admin_page_url, purchase_url, plugin_name, license_status to work
-     * @uses hook()
-     *
-     * @uses plugin_basename()
+     * Initialize the class.
+     * @param array $config Configuration for the updater.
      */
-    function __construct($_api_url, $_plugin_file, $_api_data = null, $_plugin_update_data = [])
+    public function __construct($config = [])
     {
-        $this->api_url = trailingslashit($_api_url);
-        $this->api_data = $_api_data;
-        $this->name = plugin_basename($_plugin_file);
-        $this->slug = basename($_plugin_file, '.php');
+        $defaults = [
+            'type'                 => 'plugin', // Default type is 'plugin'.
+            'slug'                 => '', // Slug for the plugin.
+            'item_id'              => '', // Item ID for the plugin
+            'basename'             => '', // Basename for the plugin
+            'version'              => '', // Current Version of the plugin
+            'api_url'              => '', // API URL for the updater.
+            'license_key'          => '', // License key for the plugin. Optional
+            'license_key_callback' => '', // Optional callback for license key
+        ];
 
-        $this->response_transient_key = md5(sanitize_key($this->name) . 'response_transient');
+        $config = wp_parse_args($config, $defaults);
 
-        $this->version = $_api_data['version'];
+        $this->slug = $config['slug'];
 
-        if (is_array($_plugin_update_data)
-            && isset($_plugin_update_data['license_status'], $_plugin_update_data['admin_page_url'], $_plugin_update_data['purchase_url'], $_plugin_update_data['plugin_title'])
-        ) {
-            $this->license_status = $_plugin_update_data ['license_status'];
-            $this->admin_page_url = $_plugin_update_data['admin_page_url'];
-            $this->purchase_url = $_plugin_update_data['purchase_url'];
-            $this->plugin_title = $_plugin_update_data['plugin_title'];
+        if (!$this->slug) {
+            return;
         }
-        // Set up hooks.
-        $this->init();
+
+        $this->config = $config;
+        $this->cache_key = 'fsl_' . md5($config['basename'] . '_' . $config['item_id']) . '_version_info';
+
+        if ($config['type'] === 'plugin') {
+            $this->initPluginUpdaterHooks(); // Initialize the plugin updater hooks.
+        }
     }
 
     /**
-     * Set up WordPress filters to hook into WP's update process.
+     * Run plugin updater hooks.
      *
      * @return void
-     * @uses add_filter()
-     *
      */
-    public function init()
+    private function initPluginUpdaterHooks()
     {
-        $this->maybe_delete_transients();
+        add_filter('pre_set_site_transient_update_plugins', array($this, 'checkPluginUpdate'));
+        add_filter('plugins_api', array($this, 'pluginsApiFilter'), 10, 3);
 
-        add_filter('pre_set_site_transient_update_plugins', array($this, 'check_update'), 51);
-        add_action('delete_site_transient_update_plugins', [$this, 'delete_transients']);
-
-        add_filter('plugins_api', array($this, 'plugins_api_filter'), 10, 3);
-        remove_action('after_plugin_row_' . $this->name, 'wp_plugin_update_row');
-
-        add_action('after_plugin_row_' . $this->name, [$this, 'show_update_notification'], 10, 2);
+        add_action('admin_init', function () {
+            if (isset($_REQUEST[$this->slug . '-check-update']) && current_user_can('update_plugins')) {
+                $versionInfo = $this->getRemoteVersionInfo();
+                $this->setCachedVersionInfo($versionInfo);
+            }
+        });
 
     }
 
-    function check_update($_transient_data)
+    /**
+     * Check for Update for this specific plugin.
+     *
+     * @param Object $transient_data Transient data for update.
+     */
+    public function checkPluginUpdate($transient_data)
     {
+
         global $pagenow;
 
-        if (!is_object($_transient_data)) {
-            $_transient_data = new \stdClass();
+        if (!is_object($transient_data)) {
+            $transient_data = new \stdClass();
         }
 
         if ('plugins.php' === $pagenow && is_multisite()) {
-            return $_transient_data;
+            return $transient_data; // If on plugins page in a multisite, skip update check.
         }
 
-        return $this->check_transient_data($_transient_data);
-    }
-
-    private function check_transient_data($_transient_data)
-    {
-        if (!is_object($_transient_data)) {
-            $_transient_data = new \stdClass();
+        if (!empty($transient_data->response) && !empty($transient_data->response[$this->config['basename']])) {
+            return $transient_data;
         }
 
-        if (empty($_transient_data->checked)) {
-            return $_transient_data;
-        }
+        $version_info = $this->getVersionInfo();
 
-        $version_info = $this->get_transient($this->response_transient_key);
-
-        if (false === $version_info) {
-            $version_info = $this->api_request('plugin_latest_version', array('slug' => $this->slug));
-            if (is_wp_error($version_info)) {
-                $version_info = new \stdClass();
-                $version_info->error = true;
+        if (false !== $version_info && is_object($version_info) && isset($version_info->new_version)) {
+            unset($version_info->sections);
+            // If new version available then set to `response`.
+            if (version_compare($this->config['version'], $version_info->new_version, '<')) {
+                $transient_data->response[$this->config['basename']] = $version_info;
+            } else {
+                // If new version is not available then set to `no_update`.
+                $transient_data->no_update[$this->config['basename']] = $version_info;
             }
-            $this->set_transient($this->response_transient_key, $version_info);
+
+            $transient_data->last_checked = time();
+            $transient_data->checked[$this->config['basename']] = $this->config['version'];
         }
 
-        if (!empty($version_info->error) || !$version_info) {
-            return $_transient_data;
-        }
 
-        if (is_object($version_info) && isset($version_info->new_version)) {
-            if (version_compare($this->version, $version_info->new_version, '<')) {
-                $_transient_data->response[$this->name] = $version_info;
-            }
-            $_transient_data->last_checked = time();
-            $_transient_data->checked[$this->name] = $this->version;
-        }
-
-        return $_transient_data;
+        return $transient_data;
     }
 
     /**
-     * show update nofication row -- needed for multisite subsites, because WP won't tell you otherwise!
+     * Filter the plugins API response for this specific plugin.
      *
-     * @param string $file
-     * @param array $plugin
+     * @param mixed $data Plugin data.
+     * @param string $action The action type.
+     * @param object $args Arguments.
+     *
+     * @return mixed
      */
-    public function show_update_notification($file, $plugin)
+    public function pluginsApiFilter($data, $action = '', $args = null)
     {
-        if (is_network_admin()) {
-            return;
+        // must be requesting plugin info.
+        if ('plugin_information' !== $action || !$args) {
+            return $data;
         }
 
-        if (!current_user_can('update_plugins')) {
-            return;
+        $slug = $this->config['slug'];
+
+        // check f this our plugin or not
+        if (!isset($args->slug) || ($args->slug !== $slug)) {
+            return $data;
         }
 
+        // get the version info.
+        $data = $this->getVersionInfo();
 
-        if ($this->name !== $file) {
-            return;
+        if (is_wp_error($data)) {
+            return $data;
         }
 
-
-        // Remove our filter on the site transient
-        remove_filter('pre_set_site_transient_update_plugins', [$this, 'check_update']);
-
-        $update_cache = get_site_transient('update_plugins');
-
-        $update_cache = $this->check_transient_data($update_cache);
-
-        set_site_transient('update_plugins', $update_cache);
-
-        // Restore our filter
-        add_filter('pre_set_site_transient_update_plugins', [$this, 'check_update']);
-
-    }
-
-
-    /**
-     * Updates information on the "View version x.x details" page with custom data.
-     *
-     * @param mixed $_data
-     * @param string $_action
-     * @param object $_args
-     *
-     * @return object $_data
-     * @uses api_request()
-     *
-     */
-    function plugins_api_filter($_data, $_action = '', $_args = null)
-    {
-        if ('plugin_information' !== $_action) {
-            return $_data;
+        if (!$data) {
+            return new \WP_Error('no_data', 'No data found for this plugin');
         }
 
-        if (!isset($_args->slug)) {
-            return $_data;
-        }
-
-        if (!in_array($_args->slug, [$this->slug, 'fluent-affiliate-connect'])) {
-            return $_data;
-        }
-
-        $cache_key = $this->slug . '_api_request_' . substr(md5(serialize($this->slug)), 0, 15);
-        $api_request_transient = get_site_transient($cache_key);
-
-        if (empty($api_request_transient)) {
-            $to_send = array(
-                'slug'   => $this->slug,
-                'is_ssl' => is_ssl(),
-                'fields' => array(
-                    'banners' => false, // These will be supported soon hopefully
-                    'reviews' => false
-                )
-            );
-            $api_request_transient = $this->api_request('plugin_information', $to_send);
-
-            // Expires in 1 day
-            set_site_transient($cache_key, $api_request_transient, DAY_IN_SECONDS * 2);
-        }
-
-        if (false !== $api_request_transient) {
-            $_data = $api_request_transient;
-        }
-
-        return $_data;
+        return $data;
     }
 
     /**
-     * Calls the API and, if successfull, returns the object delivered by the API.
+     * Get version info from database
      *
-     * @param string $_action The requested action.
-     * @param array $_data Parameters for the API action.
-     *
-     * @return false|object
-     * @uses get_bloginfo()
-     * @uses wp_remote_post()
-     * @uses is_wp_error()
-     *
+     * @return mixed
      */
-    private function api_request($_action, $_data)
-    {
-
-        global $wp_version;
-
-        $data = array_merge($this->api_data, $_data);
-
-        if ($data['slug'] != $this->slug) {
-            return;
-        }
-
-        if ($this->api_url == home_url()) {
-            return false; // Don't allow a plugin to ping itself
-        }
-
-        $siteUrl = home_url();
-        if (is_multisite()) {
-            $siteUrl = network_site_url();
-        }
-
-        $api_params = array(
-            'edd_action' => 'get_version',
-            'license'    => !empty($data['license']) ? $data['license'] : '',
-            'item_id'    => isset($data['item_id']) ? $data['item_id'] : false,
-            'slug'       => $data['slug'],
-            'author'     => $data['author'],
-            'url'        => $siteUrl
-        );
-
-        $request = wp_remote_post($this->api_url, array('timeout' => 15, 'sslverify' => false, 'body' => $api_params));
-
-        if (!is_wp_error($request)) {
-            $request = json_decode(wp_remote_retrieve_body($request));
-        }
-
-        if ($request && isset($request->sections)) {
-            $request->sections = maybe_unserialize($request->sections);
-            $request->slug = $this->slug;
-        } else {
-            $request = false;
-        }
-
-        return $request;
-    }
-
-    public function show_changelog()
-    {
-        if (empty($_REQUEST['edd_sl_action']) || 'view_plugin_changelog' != $_REQUEST['edd_sl_action']) {
-            return;
-        }
-
-        if (empty($_REQUEST['plugin'])) {
-            return;
-        }
-
-        if (empty($_REQUEST['slug'])) {
-            return;
-        }
-
-        if (!current_user_can('update_plugins')) {
-            wp_die('You do not have permission to install plugin updates', 'Error',
-                array('response' => 403));
-        }
-
-        $response = $this->api_request('plugin_latest_version', array('slug' => $_REQUEST['slug']));
-
-        if ($response && isset($response->sections['changelog'])) {
-            echo '<div style="background:#fff;padding:10px;">' . $response->sections['changelog'] . '</div>';
-        }
-
-        exit;
-    }
-
-    private function maybe_delete_transients()
+    private function getCachedVersionInfo()
     {
         global $pagenow;
 
-        if ('update-core.php' === $pagenow && isset($_GET['force-check'])) {
-            $this->delete_transients();
-        }
-
-        if (isset($_GET['fluent-affiliate-connect-check-update'])) {
-            if (current_user_can('update_plugins')) {
-                $this->delete_transients();
-
-                // Remove our filter on the site transient
-                remove_filter('pre_set_site_transient_update_plugins', [$this, 'check_update']);
-
-                $update_cache = get_site_transient('update_plugins');
-
-                $update_cache = $this->check_transient_data($update_cache);
-
-                set_site_transient('update_plugins', $update_cache);
-
-                // Restore our filter
-                add_filter('pre_set_site_transient_update_plugins', [$this, 'check_update']);
-
-                wp_redirect(admin_url('plugins.php?s=fluent-affiliate-connect&plugin_status=all'));
-                exit();
-            }
-        }
-    }
-
-    public function delete_transients()
-    {
-        $this->delete_transient($this->response_transient_key);
-    }
-
-    protected function delete_transient($cache_key)
-    {
-        delete_option($cache_key);
-    }
-
-    protected function get_transient($cache_key)
-    {
-        $cache_data = get_option($cache_key);
-
-        if (empty($cache_data['timeout']) || current_time('timestamp') > $cache_data['timeout']) {
-            // Cache is expired.
+        // If updater page then force fetch.
+        if ('update-core.php' === $pagenow || ($pagenow === 'plugin-install.php' && !empty($_GET['plugin']))) {
             return false;
         }
 
-        return $cache_data['value'];
+        return get_transient($this->cache_key);
     }
 
-    protected function set_transient($cache_key, $value, $expiration = 0)
+    /**
+     * Set version info to transient
+     *
+     * @param Object $value Version info to store in the transient.
+     * @return void
+     */
+    private function setCachedVersionInfo($value)
     {
-        if (empty($expiration)) {
-            $expiration = strtotime('+24 hours', current_time('timestamp'));
+        if (!$value) {
+            return;
         }
 
-        $data = [
-            'timeout' => $expiration,
-            'value'   => $value,
-        ];
-
-        update_option($cache_key, $data, 'no');
+        set_transient($this->cache_key, $value, 12 * HOUR_IN_SECONDS); // cache for 12 hours.
     }
 
+    /**
+     * Get Plugin Version Info
+     */
+    private function getVersionInfo()
+    {
+        $versionInfo = $this->getCachedVersionInfo();
+
+        if (false === $versionInfo) {
+            $versionInfo = $this->getRemoteVersionInfo();
+            $this->setCachedVersionInfo($versionInfo);
+        }
+
+        return $versionInfo;
+    }
+
+    private function getRemoteVersionInfo()
+    {
+        $url = $this->config['api_url'];
+        $fullUrl = add_query_arg(array(
+            'fluent-cart' => 'get_license_version',
+        ), $url);
+
+        $payload = [
+            'item_id'          => $this->config['item_id'],
+            'current_version'  => $this->config['version'],
+            'site_url'         => home_url(),
+            'platform_version' => get_bloginfo('version'),
+            'server_version'   => phpversion(),
+            'license_key'      => $this->config['license_key'],
+        ];
+
+        if (empty($payload['license_key']) && !empty($this->config['license_key_callback'])) {
+            $payload['license_key'] = call_user_func($this->config['license_key_callback']);
+        }
+
+        $payload = apply_filters('fluent_sl/updater_payload_' . $this->config['slug'], $payload, $this->config);
+
+        // send the post request to the API.
+        $response = wp_remote_post($fullUrl, array(
+            'timeout'   => 15,
+            'body'      => $payload
+        ));
+
+        if (is_wp_error($response)) {
+            return false; // Return false if there is an error.
+        }
+
+        if (200 !== wp_remote_retrieve_response_code($response)) {
+            return false; // Return false if the response code is not 200.
+        }
+
+        $responseBody = wp_remote_retrieve_body($response);
+
+        if (empty($responseBody)) {
+            return false; // Return false if the response body is empty.
+        }
+
+        $versionInfo = json_decode($responseBody);
+        if (null === $versionInfo || !is_object($versionInfo)) {
+            return false; // Return false if the response body is not a valid JSON object.
+        }
+
+        // Ensure the version info has the required properties.
+        if (!isset($versionInfo->new_version)) {
+            return false; // Return false if the required properties are not set.
+        }
+
+        $versionInfo->plugin = $this->config['basename'];
+        $versionInfo->slug = $this->config['slug'];
+
+        if (!empty($versionInfo->sections)) {
+            $versionInfo->sections = (array)$versionInfo->sections; // Ensure sections is an array.
+        }
+
+        if (!isset($versionInfo->banners)) {
+            $versionInfo->banners = array(); // Ensure banners is set.
+        } else {
+            $versionInfo->banners = (array)$versionInfo->banners; // Ensure banners is an array.
+        }
+
+        if (!isset($versionInfo->icons)) {
+            $versionInfo->icons = array(); // Ensure icons is set.
+        } else {
+            $versionInfo->icons = (array)$versionInfo->icons; // Ensure icons is an array.
+        }
+
+        return $versionInfo; // Return the version info object.
+    }
 }

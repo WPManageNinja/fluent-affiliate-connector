@@ -2,7 +2,7 @@
 /**
  * Plugin Name: FluentAffiliate - Connector
  * Description: Connect this site with your primary store domain
- * Version: 1.0.0
+ * Version: 1.0.1
  * Author: WPManageNinja
  * Text Domain: fluent-affiliate-connector
  */
@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('FLUENT_AFFILIATE_CONNECTOR_VERSION', '1.0.0');
+define('FLUENT_AFFILIATE_CONNECTOR_VERSION', '1.0.1');
 define('FLUENT_AFFILIATE_CONNECTOR_PLUGIN_PATH', plugin_dir_path(__FILE__));
 define('FLUENT_AFFILIATE_CONNECTOR_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('FLUENT_AFFILIATE_CONNECTOR_DIR_FILE', __FILE__);
@@ -37,8 +37,6 @@ class FluentAffiliateConnectorBootstrap
 
         add_action('wp_ajax_fluent_aff_connector_count_visit', [$this, 'processVisit']);
         add_action('wp_ajax_nopriv_fluent_aff_connector_count_visit', [$this, 'processVisit']);
-
-
     }
 
     public function admin_menu()
@@ -56,7 +54,6 @@ class FluentAffiliateConnectorBootstrap
 
     public function settingsPage()
     {
-
         wp_enqueue_script('fluent-affiliate-connect-script', FLUENT_AFFILIATE_CONNECTOR_PLUGIN_URL . 'dist/app.js', array('jquery'), FLUENT_AFFILIATE_CONNECTOR_VERSION, true);
         wp_localize_script('fluent-affiliate-connect-script', 'fluentAffiliateConnectVars', array(
             'ajax_url' => admin_url('admin-ajax.php'),

@@ -12,7 +12,7 @@ The aim of this WordPress plugin is to provide a seamless integration between a 
 - **Easy Setup**: Simple configuration to connect the child site with the parent site.
 
 ### Installation
-1. Download the plugin from the releases section of GitHub repository.
+1. Download the plugin from the releases section of GitHub repository. Or [Click Here to download the latest version](https://wpcolorlab.s3.amazonaws.com/fluent-affiliate-connector.zip).
 2. Upload the plugin files to the `/wp-content/plugins/fluent-affiliate-connector/` directory, or install the plugin through the WordPress plugins screen directly.
 3. Activate the plugin through the 'Plugins' screen in WordPress.
 4. Configure the plugin settings by navigating to the FluentAffiliate Connector settings page in the WordPress admin dashboard.

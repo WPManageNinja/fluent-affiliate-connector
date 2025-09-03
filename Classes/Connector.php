@@ -16,28 +16,22 @@ class Connector
         /**
          * Plugin Updater
          */
-        $apiUrl = 'https://fluentauth.com/wp-admin/admin-ajax.php?action=fluent_affiliate_connect_update&time=' . time();
-        new \FluentAffiliateConnector\Classes\Updater($apiUrl, FLUENT_AFFILIATE_CONNECTOR_DIR_FILE, array(
-            'version'   => FLUENT_AFFILIATE_CONNECTOR_VERSION,
-            'license'   => '12345',
-            'item_name' => 'Fluent Affiliate Connect',
-            'item_id'   => 'fluent-affiliate-connect',
-            'author'    => 'wpmanageninja'
-        ),
-            array(
-                'license_status' => 'valid',
-                'admin_page_url' => admin_url('options-general.php?page=fluent-affiliate-client'),
-                'purchase_url'   => 'https://fluentaffiliate.com',
-                'plugin_title'   => 'Fluent Affiliate Connect',
-            )
-        );
+        new \FluentAffiliateConnector\Classes\Updater([
+            'type'        => 'plugin',
+            'slug'        => 'fluent-affiliate-connector',
+            'basename'    => 'fluent-affiliate-connector/fluent-affiliate-connector.php',
+            'item_id'     => '123',
+            'version'     => FLUENT_AFFILIATE_CONNECTOR_VERSION,
+            'api_url'     => 'https://fluentaffiliate.com/wp-admin/admin-ajax.php?action=fluent_affiliate_connect_update&time=' . time(),
+            'license_key' => '123-demo-license-key',
+        ]);
 
         add_filter('plugin_row_meta', function ($links, $file) {
-            if ('fluent-affiliate-connect/fluent-affiliate-connect.php' !== $file) {
+            if ('fluent-affiliate-connector/fluent-affiliate-connector.php' !== $file) {
                 return $links;
             }
 
-            $checkUpdateUrl = esc_url(admin_url('plugins.php?fluent-affiliate-connect-check-update=' . time()));
+            $checkUpdateUrl = esc_url(admin_url('plugins.php?fluent-affiliate-connector-check-update=' . time()));
 
             $row_meta = array(
                 'check_update' => '<a  style="color: #583fad;font-weight: 600;" href="' . $checkUpdateUrl . '" aria-label="' . esc_attr__('Check Update', 'fluent-affiliate-connect') . '">' . esc_html__('Check Update', 'fluent-affiliate-connect') . '</a>',
