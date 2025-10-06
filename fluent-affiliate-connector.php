@@ -25,8 +25,11 @@ class FluentAffiliateConnectorBootstrap
     public function __construct()
     {
         require_once FLUENT_AFFILIATE_CONNECTOR_PLUGIN_PATH . 'Classes/Connector.php';
+        require_once FLUENT_AFFILIATE_CONNECTOR_PLUGIN_PATH . 'Classes/PrettyUrls.php';
         $this->connector = new \FluentAffiliateConnector\Classes\Connector();
         $this->connector->register();
+
+        (new \FluentAffiliateConnector\Classes\PrettyUrls())->handle();
 
         add_action('admin_menu', array($this, 'admin_menu'));
         add_action('wp_ajax_fluent-affiliate-connector-settings', array($this, 'getSettings'));
@@ -108,6 +111,7 @@ class FluentAffiliateConnectorBootstrap
         $settings['site_id'] = sanitize_text_field($config['site_id']);
         $settings['server_token'] = sanitize_textarea_field($config['server_token']);
         $settings['param_key'] = sanitize_text_field($config['param_key']);
+        $settings['pretty_affiliate_urls'] = sanitize_text_field($config['pretty_affiliate_urls']);
         $settings['cookie_duration'] = sanitize_text_field($config['cookie_duration']);
         $settings['credit_last_referrer'] = sanitize_text_field($config['credit_last_referrer']);
         $settings['status'] = 'yes';
