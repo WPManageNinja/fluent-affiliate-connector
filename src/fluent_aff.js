@@ -47,10 +47,45 @@ document.addEventListener('DOMContentLoaded', function () {
 
         boot() {
             this.exist_var = this.getData('connect');
+            this.maybeStoreReferUrl();
             this.init();
             if (this.exist_var) {
                 this.replaceUrls(this.exist_var);
             }
+        },
+
+        isExternalReferrer() {
+            if (!document.referrer) {
+                return false;
+            }
+
+            try {
+                return new URL(document.referrer).host !== window.location.host;
+            } catch (e) {
+                return false;
+            }
+        },
+
+        maybeStoreReferUrl() {
+            if (!this.vars.send_refer_url) {
+                return;
+            }
+
+            // only the first external referrer counts, once the visitor is
+            // browsing the site document.referrer is an internal page
+            if (this.exist_var && this.exist_var.refer_url) {
+                return;
+            }
+
+            if (!this.isExternalReferrer()) {
+                return;
+            }
+
+            this.exist_var = Object.assign({}, this.exist_var || {}, {
+                refer_url: document.referrer
+            });
+
+            this.saveData('connect', this.exist_var);
         },
 
         maybeStoreOtherParams(params) {
@@ -67,8 +102,12 @@ document.addEventListener('DOMContentLoaded', function () {
                 return; // no parameters to store
             }
 
-            this.saveData('connect', storeParams);
-            this.replaceUrls(storeParams);
+            // merge into the existing data, the affiliate attribution
+            // (__aff_id__ / visit_id) must survive a utm-only visit
+            let merged = Object.assign({}, this.exist_var || {}, storeParams);
+
+            this.saveData('connect', merged);
+            this.replaceUrls(merged);
         },
 
         init() {
@@ -142,8 +181,17 @@ document.addEventListener('DOMContentLoaded', function () {
                     try {
                         const jsonResponse = JSON.parse(response); // Parse JSON if server returns JSON
                         if (jsonResponse && jsonResponse.response && jsonResponse.response.__aff_id__) {
-                            that.saveData('connect', jsonResponse.response);
-                            that.replaceUrls(jsonResponse.response);
+                            let payload = jsonResponse.response;
+
+                            // refer_url is tracked client side, the server
+                            // response does not carry it back
+                            if (that.exist_var && that.exist_var.refer_url) {
+                                payload.refer_url = that.exist_var.refer_url;
+                            }
+
+                            that.exist_var = payload;
+                            that.saveData('connect', payload);
+                            that.replaceUrls(payload);
                         }
                     } catch (e) {
 
@@ -156,12 +204,21 @@ document.addEventListener('DOMContentLoaded', function () {
 
         replaceUrls(config = null) {
             let targetDomain = this.vars.store_url;
-            if(config.__aff_id__) {
+
+            // the caller's object is the stored state, don't mutate it
+            config = Object.assign({}, config || {});
+
+            if (config.__aff_id__) {
                 config[this.vars.aff_param] = config.__aff_id__;
                 delete config.__aff_id__;
             }
 
-            this.appendQueryParams(targetDomain, config || {});
+            if (!this.vars.send_refer_url) {
+                // may still be in storage from before the filter was turned off
+                delete config.refer_url;
+            }
+
+            this.appendQueryParams(targetDomain, config);
         },
         appendQueryParams(baseUrl, queryParams) {
             const links = document.querySelectorAll(`a[href*="${baseUrl}"]`);

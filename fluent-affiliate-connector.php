@@ -2,7 +2,7 @@
 /**
  * Plugin Name: FluentAffiliate - Connector
  * Description: Connect this site with your primary store domain
- * Version: 1.0.1
+ * Version: 1.0.2
  * Author: WPManageNinja
  * Text Domain: fluent-affiliate-connector
  */
@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('FLUENT_AFFILIATE_CONNECTOR_VERSION', '1.0.1');
+define('FLUENT_AFFILIATE_CONNECTOR_VERSION', '1.0.2');
 define('FLUENT_AFFILIATE_CONNECTOR_PLUGIN_PATH', plugin_dir_path(__FILE__));
 define('FLUENT_AFFILIATE_CONNECTOR_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('FLUENT_AFFILIATE_CONNECTOR_DIR_FILE', __FILE__);
@@ -189,6 +189,17 @@ class FluentAffiliateConnectorBootstrap
             ],
             'store_url'     => $storeUrl,
             'credit_last'   => $settings['credit_last_referrer'] === 'yes' ? 1 : '',
+            /**
+             * Append the visitor's original external referrer to the rewritten
+             * store links as refer_url. Applies to all traffic, with or without
+             * an affiliate id.
+             *
+             * Disabled by default. Enabling it exposes the referring URL in
+             * outbound store links, which are visible to the visitor.
+             *
+             * @param bool $enabled Whether to pass refer_url to the store.
+             */
+            'send_refer_url' => apply_filters('fluent_affiliate/send_refer_url', false) ? 1 : '',
             'request_url'   => admin_url('admin-ajax.php?action=fluent_aff_connector_count_visit'),
         ]));
     }
@@ -197,7 +208,7 @@ class FluentAffiliateConnectorBootstrap
     {
         $payloadData = array_filter([
             'aff_id'       => isset($_POST['__aff_id__']) ? sanitize_text_field($_POST['__aff_id__']) : '',
-            'referrer'     => isset($_POST['refer']) ? sanitize_url($_POST['refer']) : '',
+            'referrer'     => isset($_POST['referrer']) ? sanitize_url($_POST['referrer']) : '',
             'url'          => isset($_POST['url']) ? sanitize_url($_POST['url']) : '',
             'utm_campaign' => isset($_POST['utm_campaign']) ? sanitize_text_field($_POST['utm_campaign']) : '',
             'utm_source'   => isset($_POST['utm_source']) ? sanitize_text_field($_POST['utm_source']) : '',
